@@ -970,6 +970,54 @@ func TestLoadUserDictionaryParseError(t *testing.T) {
 	}
 }
 
+func TestLoadUserDictionaryRejectsRemovedLayouts(t *testing.T) {
+	s := newSuzume(t)
+	const layout = "rows are surface, POS[, conj_type][, base_form]"
+
+	cases := []struct {
+		name, data, want string
+	}{
+		{"cost in column 3", "ゲリラ豪雨\tNOUN\t0.05\tゲリラ豪雨\n",
+			"Removed cost column at line 1: column 3 is numeric; " + layout},
+		{"cost-only row", "ゲリラ豪雨\tNOUN\t0.05\n",
+			"Removed cost column at line 1: column 3 is numeric; " + layout},
+		{"legacy TSV", "東京\tNOUN\tとうきょう\t100\n",
+			"Removed legacy TSV layout at line 1: column 4 is a numeric cost; " + layout},
+		{"legacy CSV", "東京,NOUN,100,東京\n",
+			"Removed legacy CSV layout at line 1; use tab-separated rows"},
+		{"one CSV row among TSV", "大阪\tNOUN\n東京,NOUN,100,東京\n",
+			"Removed legacy CSV layout at line 2; use tab-separated rows"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := s.LoadUserDictionary([]byte(tc.data))
+			assertError(t, err, ErrorCodeParse, "load_user_dictionary", tc.want)
+		})
+	}
+
+	// An empty column 3 makes a numeric column 4 a base form, not a cost.
+	if n, err := s.LoadUserDictionary([]byte("三\tNOUN\t\t3\n")); err != nil || n != 1 {
+		t.Errorf("numeric base form after an empty column 3: got %d, %v", n, err)
+	}
+}
+
+func TestNewWithOptionsInvalidScorerOptions(t *testing.T) {
+	opts := DefaultOptions()
+	opts.ScorerOptions = "{not json"
+	s, err := NewWithOptions(opts)
+	if err == nil {
+		s.Close()
+		t.Fatal("expected error for malformed scorer options")
+	}
+	var serr *Error
+	if !errors.As(err, &serr) {
+		t.Fatalf("expected a *suzume.Error, got %T", err)
+	}
+	if serr.Code != ErrorCodeParse || serr.Op != "create" || !strings.HasPrefix(serr.Message, "invalid scorer options: ") {
+		t.Errorf("got {%d %q %q}, want Parse create \"invalid scorer options: ...\"", serr.Code, serr.Op, serr.Message)
+	}
+}
+
 func TestInvalidUTF8(t *testing.T) {
 	s := newSuzume(t)
 

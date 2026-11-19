@@ -54,11 +54,12 @@ type Morpheme struct {
 	// ExtendedPOS is the stable extended POS code (e.g. "VERB_連用").
 	ExtendedPOS string
 
-	// Start is the start character offset in the normalized text, which
-	// AnalyzeWithNormalizedText returns alongside the morphemes.
+	// Start is the start offset, in code points, into the normalized text,
+	// which AnalyzeWithNormalizedText returns alongside the morphemes.
 	Start int
 
-	// End is the end character offset in the normalized text.
+	// End is the exclusive end offset, in code points, into the normalized
+	// text.
 	End int
 
 	// IsUserDict reports whether the morpheme came from a user dictionary.
@@ -80,7 +81,8 @@ type Morpheme struct {
 	// ConjType and ConjForm carry meaning.
 	IsConjugatable bool
 
-	// Score is the candidate score/cost assigned by the analyzer.
+	// Score is the morpheme cost assigned by the analyzer; lower is more
+	// likely. It is not comparable across inputs.
 	Score float32
 }
 
