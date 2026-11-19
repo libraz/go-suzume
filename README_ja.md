@@ -78,13 +78,19 @@ func main() {
 	defer s.Close()
 
 	// トークン化
-	morphemes := s.Analyze("東京都に住んでいます")
+	morphemes, err := s.Analyze("東京都に住んでいます")
+	if err != nil {
+		log.Fatal(err)
+	}
 	for _, m := range morphemes {
 		fmt.Printf("%s\t%s\t%s\n", m.Surface, m.POS, m.BaseForm)
 	}
 
 	// タグ生成 (キーワード抽出)
-	tags := s.GenerateTags("東京都の天気予報を確認する")
+	tags, err := s.GenerateTags("東京都の天気予報を確認する")
+	if err != nil {
+		log.Fatal(err)
+	}
 	for _, t := range tags {
 		fmt.Printf("%s (%s)\n", t.Tag, t.POS)
 	}
@@ -100,18 +106,18 @@ opts := suzume.DefaultTagOptions()
 opts.POSFilter = suzume.POSNoun // 名詞のみ
 opts.MaxTags = 10               // 最大 10 件
 
-tags := s.GenerateTagsWithOptions("東京都の天気予報を確認する", opts)
+tags, err := s.GenerateTagsWithOptions("東京都の天気予報を確認する", opts)
 ```
 
 ## 解析モード
 
-分割モードの選択、原形化や複合語結合の切り替えには `NewWithExtendedOptions` を使います。`ExtendedOptions` のゼロ値はライブラリ既定と一致しないため、`DefaultExtendedOptions` から始めてください。
+分割モードの選択、原形化や複合語結合の切り替えには `NewWithOptions` を使います。`Options` のゼロ値はライブラリ既定と一致しないため、`DefaultOptions` から始めてください。
 
 ```go
-opts := suzume.DefaultExtendedOptions()
+opts := suzume.DefaultOptions()
 opts.Mode = suzume.ModeSearch // 細かく分割し、名詞の複合語を結合する
 
-s, err := suzume.NewWithExtendedOptions(opts)
+s, err := suzume.NewWithOptions(opts)
 if err != nil {
 	log.Fatal(err)
 }
@@ -133,7 +139,10 @@ if err := s.SetMode(suzume.ModeSplit); err != nil {
 `Morpheme.Start` と `Morpheme.End` は*正規化後*のテキスト上の文字オフセットで、入力そのものとは限りません。オフセットからテキストを取り出すときは `AnalyzeWithNormalizedText` を使ってください。
 
 ```go
-result := s.AnalyzeWithNormalizedText("東京都に住んでいます")
+result, err := s.AnalyzeWithNormalizedText("東京都に住んでいます")
+if err != nil {
+	log.Fatal(err)
+}
 runes := []rune(result.NormalizedText)
 for _, m := range result.Morphemes {
 	fmt.Println(string(runes[m.Start:m.End]))
@@ -145,22 +154,22 @@ for _, m := range result.Morphemes {
 コア辞書とユーザー辞書はパッケージに埋め込まれ、自動で読み込まれます。ディスク上に配置する準備は不要です。追加の語彙は TSV (`表層形<TAB>品詞[<TAB>活用型][<TAB>原形]`) かコンパイル済みの `.dic` から実行時に読み込めます。読み込みは破棄するまで積み重なります。
 
 ```go
-if err := s.LoadUserDictionary([]byte("ゲリラ豪雨\tNOUN\n")); err != nil {
+if _, err := s.LoadUserDictionary([]byte("ゲリラ豪雨\tNOUN\n")); err != nil {
 	log.Fatal(err)
 }
 defer s.ClearUserDictionaries() // 同梱の辞書は読み込まれたまま残る
 ```
 
-同梱辞書の扱いは `ExtendedOptions` で制御します。`SkipCoreDictionary` と `SkipUserDictionary` は読み込みを省き、`DataDirectory` は指定したディレクトリだけから辞書を読み込みます。コア辞書が見つからない場合はエラーにはならず分割精度が落ちるだけなので、`HasCoreDictionary` で読み込めたかどうかを確認できます。
+同梱辞書の扱いは `Options` で制御します。`SkipCoreDictionary` と `SkipBundledUserDictionary` は読み込みを省き、`DataDirectory` は指定したディレクトリだけから辞書を読み込みます。コア辞書が見つからない場合はエラーにはならず分割精度が落ちるだけなので、`HasCoreDictionary` で読み込めたかどうかを確認できます。
 
 ## エラー
 
-解析器が返す失敗は `*suzume.Error` で、メッセージに加えてライブラリの安定したエラーコードを持ちます。
+失敗はすべて `*suzume.Error` で、メッセージに加えてライブラリの安定したエラーコードと失敗した操作を持ちます。閉じたインスタンスに対する呼び出しのエラーは `errors.Is(err, suzume.ErrClosed)` で判定できます。
 
 ```go
 var serr *suzume.Error
-if err := s.LoadBinaryDictionary(data); errors.As(err, &serr) {
-	fmt.Println(serr.Code, serr.Message)
+if _, err := s.LoadBinaryDictionary(data); errors.As(err, &serr) {
+	fmt.Println(serr.Op, serr.Code, serr.Message)
 }
 ```
 

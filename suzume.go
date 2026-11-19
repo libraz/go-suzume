@@ -15,11 +15,19 @@
 //	}
 //	defer s.Close()
 //
-//	morphemes := s.Analyze("東京都に住んでいます")
+//	morphemes, err := s.Analyze("東京都に住んでいます")
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
 //	for _, m := range morphemes {
 //	    fmt.Printf("%s\t%s\t%s\n", m.Surface, m.POS, m.BaseForm)
 //	}
 package suzume
+
+/*
+#include "suzume/suzume_c.h"
+*/
+import "C"
 
 // Morpheme represents a single token in an analysis result.
 type Morpheme struct {
@@ -95,44 +103,31 @@ type Tag struct {
 	POS string
 }
 
-// Options configures the Suzume analyzer behavior.
-type Options struct {
-	// PreserveVu preserves ヴ characters (don't normalize to ビ etc.).
-	PreserveVu bool
-
-	// PreserveCase preserves letter case (don't lowercase ASCII).
-	PreserveCase bool
-
-	// PreserveSymbols keeps punctuation-like symbol tokens in the output;
-	// currency, unit and emoji code points are always emitted with POS "OTHER".
-	PreserveSymbols bool
-}
-
 // AnalysisMode selects how the analyzer segments text.
-type AnalysisMode int
+type AnalysisMode uint8
 
 const (
 	// ModeNormal is the default segmentation mode.
-	ModeNormal AnalysisMode = 0
+	ModeNormal AnalysisMode = C.SUZUME_MODE_NORMAL
 
 	// ModeSearch favors finer segmentation and merges noun compounds,
 	// suited for building search indices.
-	ModeSearch AnalysisMode = 1
+	ModeSearch AnalysisMode = C.SUZUME_MODE_SEARCH
 
 	// ModeSplit produces the finest-grained segmentation.
-	ModeSplit AnalysisMode = 2
+	ModeSplit AnalysisMode = C.SUZUME_MODE_SPLIT
 
 	// ModeInvalid is reported by Mode for an instance that has been closed.
-	ModeInvalid AnalysisMode = 255
+	// It is not accepted as an input.
+	ModeInvalid AnalysisMode = C.SUZUME_MODE_INVALID
 )
 
-// ExtendedOptions configures the Suzume analyzer with the full option set,
-// including the analysis mode, lemmatization, and compound merging.
+// Options configures the Suzume analyzer.
 //
 // The zero value does not match the library defaults: it disables
-// lemmatization and case/vu preservation. Start from DefaultExtendedOptions
-// and override only the fields you need.
-type ExtendedOptions struct {
+// lemmatization and case/vu preservation. Start from DefaultOptions and
+// override only the fields you need.
+type Options struct {
 	// PreserveVu preserves ヴ characters (don't normalize to ビ etc.)
 	// (default: true).
 	PreserveVu bool
@@ -154,9 +149,10 @@ type ExtendedOptions struct {
 	// MergeCompounds merges consecutive noun compounds into a single token.
 	MergeCompounds bool
 
-	// SkipUserDictionary skips the automatic loading of the bundled user
-	// dictionary.
-	SkipUserDictionary bool
+	// SkipBundledUserDictionary skips the automatic loading of the bundled
+	// user dictionary. Dictionaries loaded through LoadUserDictionary are not
+	// affected.
+	SkipBundledUserDictionary bool
 
 	// SkipCoreDictionary skips the automatic loading of the bundled core
 	// dictionary.
@@ -170,10 +166,10 @@ type ExtendedOptions struct {
 	// variables.
 	SkipEnvConfig bool
 
-	// ScorerOptionsJSON overrides individual scorer parameters with a UTF-8
-	// JSON document. It takes precedence over the environment configuration
-	// unless SkipEnvConfig disables that.
-	ScorerOptionsJSON string
+	// ScorerOptions overrides individual scorer parameters with a UTF-8 JSON
+	// document. It takes precedence over the environment configuration unless
+	// SkipEnvConfig disables that.
+	ScorerOptions string
 
 	// DataDirectory loads dictionaries exclusively from this directory instead
 	// of searching the default locations, which includes the dictionaries this
@@ -181,11 +177,10 @@ type ExtendedOptions struct {
 	DataDirectory string
 }
 
-// DefaultExtendedOptions returns ExtendedOptions populated with the library
-// default values. Use it as a starting point and override only the fields you
-// need.
-func DefaultExtendedOptions() ExtendedOptions {
-	return ExtendedOptions{
+// DefaultOptions returns Options populated with the library default values.
+// Use it as a starting point and override only the fields you need.
+func DefaultOptions() Options {
+	return Options{
 		PreserveVu:   true,
 		PreserveCase: true,
 		Mode:         ModeNormal,
@@ -193,14 +188,17 @@ func DefaultExtendedOptions() ExtendedOptions {
 	}
 }
 
-// POS filter bitmask constants for TagOptions.POSFilter.
+// TagPOS is a bitmask of parts of speech for TagOptions.POSFilter.
+type TagPOS uint8
+
+// POS filter bits for TagOptions.POSFilter. POSNoun also admits pronouns.
 const (
-	POSNoun      uint8 = 1  // Keep nouns
-	POSVerb      uint8 = 2  // Keep verbs
-	POSAdjective uint8 = 4  // Keep adjectives
-	POSAdverb    uint8 = 8  // Keep adverbs
-	POSParticle  uint8 = 16 // Keep particles
-	POSAuxiliary uint8 = 32 // Keep auxiliaries
+	POSNoun      TagPOS = C.SUZUME_TAG_POS_NOUN      // Keep nouns
+	POSVerb      TagPOS = C.SUZUME_TAG_POS_VERB      // Keep verbs
+	POSAdjective TagPOS = C.SUZUME_TAG_POS_ADJECTIVE // Keep adjectives
+	POSAdverb    TagPOS = C.SUZUME_TAG_POS_ADVERB    // Keep adverbs
+	POSParticle  TagPOS = C.SUZUME_TAG_POS_PARTICLE  // Keep particles
+	POSAuxiliary TagPOS = C.SUZUME_TAG_POS_AUXILIARY // Keep auxiliaries
 )
 
 // TagOptions configures tag generation behavior.
@@ -211,25 +209,31 @@ const (
 type TagOptions struct {
 	// POSFilter is a bitmask for POS filtering (0 = all filterable POS).
 	// Use the POSNoun, POSVerb, POSAdjective, POSAdverb, POSParticle, and
-	// POSAuxiliary constants.
-	POSFilter uint8
+	// POSAuxiliary constants. A POS named here is kept even when its
+	// exclusion flag is set.
+	POSFilter TagPOS
 
 	// ExcludeBasic excludes basic words (hiragana-only lemma).
 	ExcludeBasic bool
 
-	// UseLemma uses lemma instead of surface form for tags (default: true).
-	UseLemma bool
+	// UseBaseForm uses the base form instead of the surface for tags
+	// (default: true).
+	UseBaseForm bool
 
-	// MinLength is the minimum tag length in characters (default: 2).
+	// MinLength is the minimum tag length in characters (default: 2), from 0
+	// to 4294967295.
 	MinLength int
 
-	// MaxTags is the maximum number of tags to return (0 = unlimited).
+	// MaxTags is the maximum number of tags to return (0 = unlimited), from 0
+	// to 4294967295.
 	MaxTags int
 
-	// ExcludeParticles excludes particles (助詞) (default: true).
+	// ExcludeParticles excludes particles (助詞) unless POSFilter names them
+	// (default: true).
 	ExcludeParticles bool
 
-	// ExcludeAuxiliaries excludes auxiliaries (助動詞) (default: true).
+	// ExcludeAuxiliaries excludes auxiliaries (助動詞) unless POSFilter names
+	// them (default: true).
 	ExcludeAuxiliaries bool
 
 	// ExcludeFormalNouns excludes formal nouns (形式名詞) (default: true).
@@ -246,7 +250,7 @@ type TagOptions struct {
 // values. Use it as a starting point and override only the fields you need.
 func DefaultTagOptions() TagOptions {
 	return TagOptions{
-		UseLemma:           true,
+		UseBaseForm:        true,
 		MinLength:          2,
 		ExcludeParticles:   true,
 		ExcludeAuxiliaries: true,

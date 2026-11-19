@@ -87,13 +87,19 @@ func main() {
 	defer s.Close()
 
 	// Tokenize
-	morphemes := s.Analyze("東京都に住んでいます")
+	morphemes, err := s.Analyze("東京都に住んでいます")
+	if err != nil {
+		log.Fatal(err)
+	}
 	for _, m := range morphemes {
 		fmt.Printf("%s\t%s\t%s\n", m.Surface, m.POS, m.BaseForm)
 	}
 
 	// Tag generation (keyword extraction)
-	tags := s.GenerateTags("東京都の天気予報を確認する")
+	tags, err := s.GenerateTags("東京都の天気予報を確認する")
+	if err != nil {
+		log.Fatal(err)
+	}
 	for _, t := range tags {
 		fmt.Printf("%s (%s)\n", t.Tag, t.POS)
 	}
@@ -111,20 +117,20 @@ opts := suzume.DefaultTagOptions()
 opts.POSFilter = suzume.POSNoun // Nouns only
 opts.MaxTags = 10               // Up to 10 tags
 
-tags := s.GenerateTagsWithOptions("東京都の天気予報を確認する", opts)
+tags, err := s.GenerateTagsWithOptions("東京都の天気予報を確認する", opts)
 ```
 
 ## Analysis Modes
 
-Use `NewWithExtendedOptions` to select the segmentation mode and toggle
-lemmatization or compound merging. Start from `DefaultExtendedOptions`, since
-the zero value of `ExtendedOptions` does not match the library defaults.
+Use `NewWithOptions` to select the segmentation mode and toggle
+lemmatization or compound merging. Start from `DefaultOptions`, since
+the zero value of `Options` does not match the library defaults.
 
 ```go
-opts := suzume.DefaultExtendedOptions()
+opts := suzume.DefaultOptions()
 opts.Mode = suzume.ModeSearch // Finer segmentation, merges noun compounds
 
-s, err := suzume.NewWithExtendedOptions(opts)
+s, err := suzume.NewWithOptions(opts)
 if err != nil {
 	log.Fatal(err)
 }
@@ -148,7 +154,10 @@ text, which is not always the input. Use `AnalyzeWithNormalizedText` when the
 offsets need to be resolved back to text.
 
 ```go
-result := s.AnalyzeWithNormalizedText("東京都に住んでいます")
+result, err := s.AnalyzeWithNormalizedText("東京都に住んでいます")
+if err != nil {
+	log.Fatal(err)
+}
 runes := []rune(result.NormalizedText)
 for _, m := range result.Morphemes {
 	fmt.Println(string(runes[m.Start:m.End]))
@@ -159,31 +168,32 @@ for _, m := range result.Morphemes {
 
 The core and user dictionaries are embedded in the package and loaded
 automatically, so nothing has to be staged on disk. Additional entries are
-loaded at runtime from TSV (`surface<TAB>POS[<TAB>conjugation type][<TAB>lemma]`)
+loaded at runtime from TSV (`surface<TAB>POS[<TAB>conjugation type][<TAB>base form]`)
 or from a compiled `.dic` file; loads accumulate until they are cleared.
 
 ```go
-if err := s.LoadUserDictionary([]byte("ゲリラ豪雨\tNOUN\n")); err != nil {
+if _, err := s.LoadUserDictionary([]byte("ゲリラ豪雨\tNOUN\n")); err != nil {
 	log.Fatal(err)
 }
 defer s.ClearUserDictionaries() // Keeps the bundled dictionaries loaded
 ```
 
-`ExtendedOptions` controls the bundled dictionaries: `SkipCoreDictionary` and
-`SkipUserDictionary` leave them out, and `DataDirectory` loads dictionaries
+`Options` controls the bundled dictionaries: `SkipCoreDictionary` and
+`SkipBundledUserDictionary` leave them out, and `DataDirectory` loads dictionaries
 exclusively from a directory of your own. `HasCoreDictionary` reports whether
 the core dictionary was found, since a missing one degrades segmentation
 instead of failing.
 
 ## Errors
 
-Failures reported by the analyzer are `*suzume.Error`, which carries the
-library's stable error code alongside the message.
+Every failure is a `*suzume.Error`, which carries the library's stable error
+code and the operation that failed alongside the message. Calls on a closed
+instance fail with an error that `errors.Is(err, suzume.ErrClosed)` matches.
 
 ```go
 var serr *suzume.Error
-if err := s.LoadBinaryDictionary(data); errors.As(err, &serr) {
-	fmt.Println(serr.Code, serr.Message)
+if _, err := s.LoadBinaryDictionary(data); errors.As(err, &serr) {
+	fmt.Println(serr.Op, serr.Code, serr.Message)
 }
 ```
 
