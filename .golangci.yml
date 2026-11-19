@@ -48,3 +48,10 @@ linters:
         linters:
           - gocritic
         text: dupSubExpr
+      # cgo rewrites the file before analysis, so this check reads the
+      # rewritten source at the original offsets and flags `if err := f();
+      # err != nil` statements that do check the error.
+      - path: bridge\.go
+        linters:
+          - gocritic
+        text: uncheckedInlineErr
