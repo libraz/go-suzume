@@ -1189,16 +1189,25 @@ func TestOptionsDataDirectory(t *testing.T) {
 }
 
 func TestOptionsReportScorerConfig(t *testing.T) {
-	opts := DefaultOptions()
-	opts.ReportScorerConfig = true
-	s, err := NewWithOptions(opts)
-	if err != nil {
-		t.Fatalf("NewWithOptions(report scorer config): %v", err)
-	}
-	defer s.Close()
-
-	if len(s.DictionaryWarnings()) == 0 {
-		t.Error("ReportScorerConfig should add scorer diagnostics to the warnings")
+	const status = "Scorer configuration active: program_json=active"
+	for _, report := range []bool{false, true} {
+		opts := DefaultOptions()
+		opts.ReportScorerConfig = report
+		opts.SkipEnvConfig = true
+		opts.ScorerOptions = "{}"
+		s, err := NewWithOptions(opts)
+		if err != nil {
+			t.Fatalf("NewWithOptions(report=%v): %v", report, err)
+		}
+		warnings := s.DictionaryWarnings()
+		s.Close()
+		reported := false
+		for _, w := range warnings {
+			reported = reported || w == status
+		}
+		if reported != report {
+			t.Errorf("report=%v: scorer status reported=%v, warnings %q", report, reported, warnings)
+		}
 	}
 }
 

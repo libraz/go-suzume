@@ -174,8 +174,9 @@ type Options struct {
 	ScorerOptions string
 
 	// DataDirectory loads dictionaries exclusively from this directory instead
-	// of searching the default locations, which includes the dictionaries this
-	// package embeds.
+	// of the dictionaries this package embeds. When it is empty and
+	// SUZUME_DATA_DIR is set, the analyzer searches that variable's directory
+	// and reports it in DictionaryWarnings.
 	DataDirectory string
 }
 

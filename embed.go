@@ -19,20 +19,30 @@ var dictFS embed.FS
 // embeddedDicts lists the embedded dictionary files the analyzer auto-loads.
 var embeddedDicts = []string{"core.dic", "user.dic"}
 
-// init makes the embedded dictionaries discoverable by the C++ analyzer, which
-// searches SUZUME_DATA_DIR before other locations at instance creation time.
-// An explicit SUZUME_DATA_DIR is always respected, and any failure is
-// non-fatal: the analyzer simply falls back to running without the core
-// dictionary.
+// embeddedDataDir is where init staged the embedded dictionaries, or empty when
+// staging failed or the caller set SUZUME_DATA_DIR.
+var embeddedDataDir string
+
+// init stages the embedded dictionaries on disk for the C++ analyzer, which
+// reads them from a directory. An explicit SUZUME_DATA_DIR is always respected,
+// and any failure is non-fatal: the analyzer falls back to its own search
+// paths.
 func init() {
 	if os.Getenv("SUZUME_DATA_DIR") != "" {
 		return
 	}
-	dir, err := materializeDicts()
-	if err != nil {
-		return
+	if dir, err := materializeDicts(); err == nil {
+		embeddedDataDir = dir
 	}
-	_ = os.Setenv("SUZUME_DATA_DIR", dir)
+}
+
+// defaultDataDirectory is the directory to hand the analyzer when the caller
+// chose none: the staged embedded copy, unless SUZUME_DATA_DIR is set now.
+func defaultDataDirectory() string {
+	if os.Getenv("SUZUME_DATA_DIR") != "" {
+		return ""
+	}
+	return embeddedDataDir
 }
 
 // materializeDicts writes the embedded dictionaries into a content-addressed

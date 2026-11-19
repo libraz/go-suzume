@@ -205,9 +205,7 @@ type Suzume struct {
 
 // New creates a new Suzume instance with default options.
 func New() (*Suzume, error) {
-	return newHandle(func() C.suzume_t {
-		return C.suzume_create()
-	})
+	return NewWithOptions(DefaultOptions())
 }
 
 // NewWithOptions creates a new Suzume instance with the given options.
@@ -241,8 +239,12 @@ func NewWithOptions(opts Options) (*Suzume, error) {
 		defer C.free(unsafe.Pointer(cjson))
 		copts.scorer_options_json = cjson
 	}
-	if opts.DataDirectory != "" {
-		cdir := C.CString(opts.DataDirectory)
+	dataDir := opts.DataDirectory
+	if dataDir == "" {
+		dataDir = defaultDataDirectory()
+	}
+	if dataDir != "" {
+		cdir := C.CString(dataDir)
 		defer C.free(unsafe.Pointer(cdir))
 		copts.data_directory = cdir
 	}
