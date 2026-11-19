@@ -2,6 +2,9 @@
 
 all: lib test
 
+# Build jobs for the library build. Override on a shared machine: make JOBS=4 lib
+JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+
 lib: csuzume/data/core.dic
 
 # Compile the dictionaries from the vendored TSV sources. The .dic files are
@@ -13,7 +16,7 @@ csuzume/data/core.dic: csuzume/build/lib/libsuzume.a
 # BUILD_CLI stays on: the native CLI is what compiles the TSV sources into the
 # .dic files the build-dict target produces.
 csuzume/build/lib/libsuzume.a: csuzume/CMakeLists.txt
-	cd csuzume && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DSUZUME_INSTALL=OFF -DBUILD_CLI=ON && cmake --build build -j$$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+	cd csuzume && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DSUZUME_INSTALL=OFF -DBUILD_CLI=ON && cmake --build build --parallel $(JOBS)
 
 csuzume/CMakeLists.txt:
 	./sync-upstream.sh
