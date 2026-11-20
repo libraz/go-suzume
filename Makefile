@@ -5,21 +5,12 @@ all: lib test
 # Build jobs for the library build. Override on a shared machine: make JOBS=4 lib
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 
-lib: csuzume/data/core.dic
-
-# Compile the dictionaries from the vendored TSV sources. The .dic files are
-# build artifacts (not tracked upstream), so they are generated here and then
-# embedded into the Go package by embed.go.
-csuzume/data/core.dic: csuzume/build/lib/libsuzume.a
-	cd csuzume && cmake --build build --target build-dict
-
-# BUILD_CLI stays on: the native CLI is what compiles the TSV sources into the
-# .dic files the build-dict target produces.
-csuzume/build/lib/libsuzume.a: csuzume/CMakeLists.txt
-	cd csuzume && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DSUZUME_INSTALL=OFF -DBUILD_CLI=ON && cmake --build build --parallel $(JOBS)
-
-csuzume/CMakeLists.txt:
-	./sync-upstream.sh
+# Ensure the pinned upstream snapshot is present on a fresh checkout. If a
+# developer explicitly selected a local snapshot with sync-local, preserve it.
+lib:
+	./sync-upstream.sh --ensure
+	cd csuzume && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DSUZUME_INSTALL=OFF -DBUILD_CLI=ON
+	cd csuzume && cmake --build build --target build-dict --parallel $(JOBS)
 
 test: lib
 	go test ./... -count=1
