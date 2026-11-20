@@ -959,14 +959,18 @@ func TestErrorCode(t *testing.T) {
 
 func TestLoadUserDictionaryParseError(t *testing.T) {
 	s := newSuzume(t)
+	oversized := strings.Repeat("あ", 86) // 258 bytes in UTF-8.
 
-	_, err := s.LoadUserDictionary([]byte("# comment only\n"))
-	var serr *Error
-	if !errors.As(err, &serr) {
-		t.Fatalf("expected a *suzume.Error, got %T", err)
-	}
-	if serr.Code != ErrorCodeParse || serr.Op != "load_user_dictionary" {
-		t.Errorf("got code %d op %q, want Parse load_user_dictionary", serr.Code, serr.Op)
+	for _, tc := range []struct{ name, source string }{
+		{"comment only", "# comment only\n"},
+		{"oversized surface", oversized + "\tNOUN\n"},
+		{"oversized base form", "検査\tNOUN\t\t" + oversized + "\n"},
+		{"NUL in surface", "検\x00査\tNOUN\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := s.LoadUserDictionary([]byte(tc.source))
+			assertError(t, err, ErrorCodeParse, "load_user_dictionary", "Dictionary source contains no loadable entries")
+		})
 	}
 }
 
@@ -1015,6 +1019,22 @@ func TestNewWithOptionsInvalidScorerOptions(t *testing.T) {
 	}
 	if serr.Code != ErrorCodeParse || serr.Op != "create" || !strings.HasPrefix(serr.Message, "invalid scorer options: ") {
 		t.Errorf("got {%d %q %q}, want Parse create \"invalid scorer options: ...\"", serr.Code, serr.Op, serr.Message)
+	}
+}
+
+func TestNewWithOptionsRejectsRemovedScorerPriors(t *testing.T) {
+	for _, name := range []string{"particle_prior", "aux_prior", "pronoun_prior"} {
+		t.Run(name, func(t *testing.T) {
+			opts := DefaultOptions()
+			opts.SkipEnvConfig = true
+			opts.ScorerOptions = `{"unary":{"` + name + `":0}}`
+			s, err := NewWithOptions(opts)
+			if err == nil {
+				s.Close()
+				t.Fatal("accepted a removed scorer option")
+			}
+			assertError(t, err, ErrorCodeParse, "create", "invalid scorer options: Unknown scorer option: unary."+name)
+		})
 	}
 }
 
