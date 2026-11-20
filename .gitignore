@@ -13,6 +13,7 @@ coverage.html
 # IDE
 .idea/
 .vscode/
+.serena/
 *.swp
 *~
 
