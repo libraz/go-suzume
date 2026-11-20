@@ -1,11 +1,11 @@
 // Package suzume provides Go bindings for the Suzume Japanese tokenizer.
 //
 // Suzume is a lightweight Japanese tokenizer that uses feature-based analysis
-// with a small dictionary (<400KB), providing POS tagging and lemmatization
+// with a small dictionary (<400KB), providing POS tags and base forms
 // without requiring large dictionary files.
 //
-// This package requires CGO and the Suzume C++ library. Run `make lib` to build
-// the required static library before using this package.
+// This package requires cgo. Run `make lib` in the go-suzume checkout to build
+// the static library and dictionaries from the pinned Suzume C++ source.
 //
 // Basic usage:
 //
@@ -31,13 +31,13 @@ import "C"
 
 // Morpheme represents a single token in an analysis result.
 type Morpheme struct {
-	// Surface is the surface form as it appears in the text.
+	// Surface is the token's text in the normalized input.
 	Surface string
 
 	// POS is the part of speech in English (e.g. "NOUN", "VERB").
 	POS string
 
-	// BaseForm is the base/dictionary form (lemma).
+	// BaseForm is the base (dictionary) form.
 	BaseForm string
 
 	// POSJa is the part of speech in Japanese (e.g. "名詞", "動詞").
@@ -127,7 +127,7 @@ const (
 // Options configures the Suzume analyzer.
 //
 // The zero value does not match the library defaults: it disables
-// lemmatization and case/vu preservation. Start from DefaultOptions and
+// base-form correction and case/vu preservation. Start from DefaultOptions and
 // override only the fields you need.
 type Options struct {
 	// PreserveVu preserves ヴ characters (don't normalize to ビ etc.)
@@ -145,7 +145,8 @@ type Options struct {
 	// Mode selects the segmentation mode (default: ModeNormal).
 	Mode AnalysisMode
 
-	// Lemmatize applies lemmatization to derive base forms (default: true).
+	// Lemmatize replaces source base forms with corrected ones (default: true).
+	// POS and conjugation annotations are computed either way.
 	Lemmatize bool
 
 	// MergeCompounds merges consecutive noun compounds into a single token.
@@ -169,8 +170,8 @@ type Options struct {
 	SkipEnvConfig bool
 
 	// ScorerOptions overrides individual scorer parameters with a UTF-8 JSON
-	// document. It takes precedence over the environment configuration unless
-	// SkipEnvConfig disables that.
+	// document, applied after any environment configuration. Invalid JSON
+	// and unknown option keys cause NewWithOptions to return ErrorCodeParse.
 	ScorerOptions string
 
 	// DataDirectory loads dictionaries exclusively from this directory instead
@@ -216,7 +217,7 @@ type TagOptions struct {
 	// exclusion flag is set.
 	POSFilter TagPOS
 
-	// ExcludeBasic excludes basic words (hiragana-only lemma).
+	// ExcludeBasic excludes basic words whose base form is hiragana-only.
 	ExcludeBasic bool
 
 	// UseBaseForm uses the base form instead of the surface for tags

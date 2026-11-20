@@ -22,19 +22,19 @@ Suzume は大きな辞書ファイルではなく、文字パターンによる�
 | **セットアップ** | 複雑 | 設定不要 |
 | **バインディング** | C | C / WASM / Python / Go (CGO) |
 
-具体例とトレードオフは [MeCab との違い](https://suzume.libraz.net/docs/mecab-comparison) を参照してください。
+具体例とトレードオフは [MeCab との違い](https://suzume.libraz.net/ja/docs/mecab-comparison) を参照してください。
 
 ### 機能
 
 - **解析** — 品詞・原形・活用情報と、正規化テキスト上の文字オフセット付きのトークン分割
-- **タグ生成** — 品詞フィルタと原形化によるキーワード抽出
+- **タグ生成** — 品詞で絞ってキーワードを抽出し、原形での出力も選択可能
 - **ユーザー辞書** — TSV とバイナリ辞書を実行時に読み込み、インスタンス単位で破棄可能
-- **辞書の同梱** — コア辞書をパッケージに埋め込んで自動読み込み。外部ファイルは不要
+- **辞書の同梱** — コア辞書とユーザー辞書を実行バイナリに埋め込み、自動で読み込み
 - **並行性** — インスタンスごとに並行実行可能。単一インスタンスへの同時呼び出しは非対応
 
 ## 前提条件
 
-- Go 1.26 以降
+- Go 1.26 以降（cgo を有効にする）
 - C++17 コンパイラ (GCC 9+, Clang 10+, Apple Clang 12+)
 - CMake 3.15 以降
 
@@ -45,7 +45,7 @@ Suzume は大きな辞書ファイルではなく、文字パターンによる�
 ```bash
 git clone https://github.com/libraz/go-suzume.git
 cd go-suzume
-make lib    # suzume の C++ ソースを取得して libsuzume.a をビルド
+make lib    # 固定された Suzume のソースから libsuzume.a と両方の辞書を生成
 make test   # 任意: テストを実行
 ```
 
@@ -57,6 +57,8 @@ go get github.com/libraz/go-suzume
 ```
 
 ビルド成果物はクローン先に書き込まれるので、書き込み可能なディレクトリに置いてください。Go のモジュールキャッシュは読み取り専用なので、そこには置けません。
+
+チェックアウトを更新したら、再度 `make lib` を実行してください。別の版の静的ライブラリでアプリケーションをビルド済みの場合は、アプリケーション側で `go build -a` を実行して再リンクします。
 
 ## クイックスタート
 
@@ -111,7 +113,7 @@ tags, err := s.GenerateTagsWithOptions("東京都の天気予報を確認する"
 
 ## 解析モード
 
-分割モードの選択、原形化や複合語結合の切り替えには `NewWithOptions` を使います。`Options` のゼロ値はライブラリ既定と一致しないため、`DefaultOptions` から始めてください。
+分割モードの選択や、原形の補正と複合語結合の切り替えには `NewWithOptions` を使います。`DefaultOptions` で既定値を取得してから、必要な項目だけ変更してください。
 
 ```go
 opts := suzume.DefaultOptions()
@@ -151,7 +153,9 @@ for _, m := range result.Morphemes {
 
 ## 辞書
 
-コア辞書とユーザー辞書はパッケージに埋め込まれ、自動で読み込まれます。ディスク上に配置する準備は不要です。追加の語彙は TSV (`表層形<TAB>品詞[<TAB>活用型][<TAB>原形]`) かコンパイル済みの `.dic` から実行時に読み込めます。読み込みは破棄するまで積み重なります。
+既定では、パッケージが起動時にコア辞書とユーザー辞書をキャッシュに書き出し、その辞書を自動で読み込みます。追加の語彙は TSV（`表層形<TAB>品詞[<TAB>活用型][<TAB>原形]`）かコンパイル済みの `.dic` から実行時に読み込めます。読み込みメソッドは登録した項目数を返し、追加した項目は破棄するまで保持されます。
+
+活用形を展開した後の表層形と原形は、それぞれ UTF-8 で 255 バイトまでです。表層形に NUL バイトは使えません。空でない入力から登録できる項目が 1 件もない場合、TSV の読み込みは `ErrorCodeParse` を返します。
 
 ```go
 if _, err := s.LoadUserDictionary([]byte("ゲリラ豪雨\tNOUN\n")); err != nil {
@@ -160,7 +164,7 @@ if _, err := s.LoadUserDictionary([]byte("ゲリラ豪雨\tNOUN\n")); err != nil
 defer s.ClearUserDictionaries() // 同梱の辞書は読み込まれたまま残る
 ```
 
-同梱辞書の扱いは `Options` で制御します。`SkipCoreDictionary` と `SkipBundledUserDictionary` は読み込みを省き、`DataDirectory` は指定したディレクトリだけから辞書を読み込みます。コア辞書が見つからない場合はエラーにはならず分割精度が落ちるだけなので、`HasCoreDictionary` で読み込めたかどうかを確認できます。
+同梱辞書の扱いは `Options` で制御します。`SkipCoreDictionary` と `SkipBundledUserDictionary` は対応する辞書の読み込みを省き、`DataDirectory` は辞書の読み込み先を指定したディレクトリに限定します。独自の辞書は `core.dic` と `user.dic` の名前で通常ファイルとして配置します。`DataDirectory` が空で `SUZUME_DATA_DIR` が設定されている場合は、埋め込まれた辞書より環境変数が優先されます。`HasCoreDictionary` でコア辞書の読み込みを確認できます。コア辞書が見つからなくても解析は続行でき、`DictionaryWarnings` に警告が出ます。
 
 ## エラー
 
@@ -173,12 +177,14 @@ if _, err := s.LoadBinaryDictionary(data); errors.As(err, &serr) {
 }
 ```
 
+`ScorerOptions` に未知のキーがあると、`NewWithOptions` は `ErrorCodeParse` を返します。以前の設定に `unary.particle_prior`、`unary.aux_prior`、`unary.pronoun_prior` が残っている場合は削除してください。
+
 ## 開発
 
 ```bash
-make sync       # GitHub から suzume の C++ ソースを取得
-make sync-local # ../suzume からコピー (ローカル開発用)
-make lib        # libsuzume.a をビルド
+make sync       # 固定された Suzume のソースを GitHub から取得し直す
+make sync-local # ../suzume のチェックアウトを使用（ローカル開発用）
+make lib        # libsuzume.a と両方の辞書を生成
 make test       # テストを実行
 make test-race  # レース検出付きでテストを実行
 make lint       # golangci-lint を実行
@@ -188,8 +194,8 @@ make coverage   # カバレッジレポートを生成
 ## ドキュメント
 
 - [Go API リファレンス](https://pkg.go.dev/github.com/libraz/go-suzume)
-- [Go バインディングガイド](https://suzume.libraz.net/docs/go)
-- [ユーザー辞書](https://suzume.libraz.net/docs/user-dictionary)
+- [Go バインディングガイド](https://suzume.libraz.net/ja/docs/go)
+- [ユーザー辞書](https://suzume.libraz.net/ja/docs/user-dictionary)
 
 ## ライセンス
 

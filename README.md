@@ -17,7 +17,7 @@ releases.
 Suzume uses feature-based analysis with character patterns instead of large
 dictionary files. It is not a full morphological analyzer like MeCab — it aims
 at practical token boundaries for search and application code — but it still
-returns POS tags and lemmas.
+returns POS tags and base forms.
 
 | | MeCab | Suzume |
 |---|---|---|
@@ -32,14 +32,14 @@ for examples and trade-offs.
 ### Features
 
 - **Analysis** — Tokenization with POS, base form, conjugation info, and character offsets into the normalized text
-- **Tag Generation** — Keyword extraction with POS filtering and lemmatization
+- **Tag Generation** — Keyword extraction with POS filtering and optional base-form output
 - **User Dictionary** — TSV and binary dictionary loading at runtime, clearable per instance
-- **Bundled Dictionary** — Core dictionary is embedded and auto-loaded; no external files required
+- **Bundled Dictionaries** — The binary embeds and automatically loads the core and user dictionaries
 - **Concurrency** — Separate instances run concurrently; a single instance is not safe for concurrent calls
 
 ## Prerequisites
 
-- Go 1.26+
+- Go 1.26+ with cgo enabled
 - C++17 compiler (GCC 9+, Clang 10+, Apple Clang 12+)
 - CMake 3.15+
 
@@ -53,7 +53,7 @@ build once, and point your module at the clone.
 ```bash
 git clone https://github.com/libraz/go-suzume.git
 cd go-suzume
-make lib    # Fetches the suzume C++ source and builds libsuzume.a
+make lib    # Fetches the pinned Suzume source and builds libsuzume.a and both dictionaries
 make test   # Optional: run the test suite
 ```
 
@@ -66,6 +66,10 @@ go get github.com/libraz/go-suzume
 
 The build writes into the checkout, so it has to live in a directory you can
 write to; the Go module cache is read-only and cannot host it.
+
+After updating the checkout, run `make lib` again. If you have already built
+your application against another version of the native library, run
+`go build -a` in the application module to force a relink.
 
 ## Quick Start
 
@@ -123,7 +127,7 @@ tags, err := s.GenerateTagsWithOptions("東京都の天気予報を確認する"
 ## Analysis Modes
 
 Use `NewWithOptions` to select the segmentation mode and toggle
-lemmatization or compound merging. Start from `DefaultOptions`, since
+base-form correction or compound merging. Start from `DefaultOptions`, since
 the zero value of `Options` does not match the library defaults.
 
 ```go
@@ -166,10 +170,15 @@ for _, m := range result.Morphemes {
 
 ## Dictionaries
 
-The core and user dictionaries are embedded in the package and loaded
-automatically, so nothing has to be staged on disk. Additional entries are
-loaded at runtime from TSV (`surface<TAB>POS[<TAB>conjugation type][<TAB>base form]`)
-or from a compiled `.dic` file; loads accumulate until they are cleared.
+By default, the package writes the embedded core and user dictionaries to a
+cache directory at startup and loads them automatically. You can add entries
+at runtime from TSV (`surface<TAB>POS[<TAB>conjugation type][<TAB>base form]`)
+or a compiled `.dic` file. The loaders return the number of entries installed.
+Loads accumulate until you clear them.
+
+After conjugation forms are expanded, each surface and base form can use up
+to 255 UTF-8 bytes. Keep surfaces free of NUL bytes. A non-empty source with
+no installable entries returns `ErrorCodeParse`.
 
 ```go
 if _, err := s.LoadUserDictionary([]byte("ゲリラ豪雨\tNOUN\n")); err != nil {
@@ -180,9 +189,11 @@ defer s.ClearUserDictionaries() // Keeps the bundled dictionaries loaded
 
 `Options` controls the bundled dictionaries: `SkipCoreDictionary` and
 `SkipBundledUserDictionary` leave them out, and `DataDirectory` loads dictionaries
-exclusively from a directory of your own. `HasCoreDictionary` reports whether
-the core dictionary was found, since a missing one degrades segmentation
-instead of failing.
+exclusively from a directory of your own. Use regular files named `core.dic`
+and `user.dic` for the dictionaries you provide. `HasCoreDictionary` reports whether
+the core dictionary was loaded. When it is missing, the analyzer still runs and
+reports it in `DictionaryWarnings`. With an empty `DataDirectory`,
+`SUZUME_DATA_DIR` takes precedence over the embedded dictionaries.
 
 ## Errors
 
@@ -197,12 +208,16 @@ if _, err := s.LoadBinaryDictionary(data); errors.As(err, &serr) {
 }
 ```
 
+`NewWithOptions` returns `ErrorCodeParse` for unknown keys in `ScorerOptions`.
+Remove any `unary.particle_prior`, `unary.aux_prior`, and `unary.pronoun_prior`
+entries from older configurations.
+
 ## Development
 
 ```bash
-make sync       # Fetch suzume C++ source from GitHub
-make sync-local # Copy from ../suzume (local dev)
-make lib        # Build libsuzume.a
+make sync       # Restore the pinned Suzume source from GitHub
+make sync-local # Use the ../suzume checkout (local development)
+make lib        # Build libsuzume.a and both dictionaries
 make test       # Run tests
 make test-race  # Run tests with race detector
 make lint       # Run golangci-lint

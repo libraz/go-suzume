@@ -420,10 +420,12 @@ func (s *Suzume) generateTags(text string, copts *C.suzume_tag_options_t) ([]Tag
 }
 
 // LoadUserDictionary loads user dictionary entries from memory and reports how
-// many were installed. Rows are tab-separated:
-// surface, POS[, conjugation type][, base form]. Loads accumulate until
-// ClearUserDictionaries is called, and a failed load leaves earlier ones
-// installed.
+// many were installed. Each row has a surface form, POS, optional conjugation
+// type, and optional base form, separated by tabs. After conjugation expansion,
+// each surface and base form can use up to 255 UTF-8 bytes. Surfaces must be
+// free of NUL bytes.
+// Loads accumulate until ClearUserDictionaries is called. A failed load
+// leaves earlier ones installed.
 func (s *Suzume) LoadUserDictionary(data []byte) (int, error) {
 	const op = "load_user_dictionary"
 	if s.handle == nil {
@@ -490,9 +492,8 @@ func (s *Suzume) HasCoreDictionary() bool {
 	return C.suzume_has_core_dictionary(s.handle) != 0
 }
 
-// DictionaryWarnings returns the warnings accumulated while auto-loading
-// dictionaries for this instance. It returns nil when there are none and for a
-// closed instance.
+// DictionaryWarnings returns diagnostics from instance creation and subsequent
+// dictionary loads. It returns nil when there are none and for a closed instance.
 func (s *Suzume) DictionaryWarnings() []string {
 	if s.handle == nil {
 		return nil
