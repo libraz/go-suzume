@@ -10,7 +10,7 @@ set -euo pipefail
 
 DEST_NAME="csuzume"
 REPO="https://github.com/libraz/suzume.git"
-UPSTREAM_REVISION="8515849f97c71fabbb3c1a1a11dcd41ecc635a0e"
+UPSTREAM_REVISION="07d3c36475175a8c0540ad986d8021c75bcd4978"
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 DEST="$ROOT_DIR/$DEST_NAME"
 
